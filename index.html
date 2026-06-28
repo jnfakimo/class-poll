@@ -66,6 +66,10 @@ const OPTIONS = [
   { id: "4", label: "4️⃣ 完全掌握" }
 ];
 const POLL_KEY = "class_poll_understanding_v1";
+// localStorage 在某些受限環境（如 data: URL 預覽）會被禁用，用 try/catch 保護
+function safeGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function safeSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function safeDel(k){ try{ localStorage.removeItem(k); }catch(e){} }
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
@@ -91,7 +95,7 @@ async function vote(optId){
   try{
     statusEl.textContent = "送出中…";
     await addDoc(votesCol, { poll: POLL_KEY, option: optId, ts: serverTimestamp() });
-    localStorage.setItem(POLL_KEY, optId);
+    safeSet(POLL_KEY, optId);
     markVoted();
     statusEl.textContent = "✅ 已記錄你的投票！";
     setTimeout(()=>statusEl.textContent="", 2000);
@@ -101,12 +105,12 @@ async function vote(optId){
 }
 
 function markVoted(){
-  const mine = localStorage.getItem(POLL_KEY);
+  const mine = safeGet(POLL_KEY);
   for (const o of OPTIONS) cards[o.id].classList.toggle("voted", mine === o.id);
 }
 
 document.getElementById("reset").onclick = () => {
-  localStorage.removeItem(POLL_KEY); markVoted();
+  safeDel(POLL_KEY); markVoted();
   statusEl.textContent = "已重置，可再次投票。";
   setTimeout(()=>statusEl.textContent="", 2000);
 };
