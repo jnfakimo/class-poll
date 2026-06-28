@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>課堂即時投票｜理解度調查</title>
+<style>
+  :root{ --accent:#2d6a4f; --bg:#f1f5f3; --card:#fff; --muted:#5b6b64; }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:"Microsoft JhengHei","PingFang TC",system-ui,sans-serif;background:var(--bg);color:#1b1b1b;}
+  header{background:var(--accent);color:#fff;padding:22px 16px;text-align:center;}
+  header h1{margin:0 0 4px;font-size:1.35rem;}
+  header p{margin:0;opacity:.9;font-size:.9rem;}
+  main{max-width:680px;margin:0 auto;padding:18px 16px 40px;}
+  .q{font-size:1.15rem;font-weight:700;text-align:center;margin:18px 0 6px;}
+  .total{text-align:center;color:var(--muted);font-size:.9rem;margin-bottom:18px;}
+  .opts{display:grid;gap:12px;}
+  .opt{background:var(--card);border:1px solid #d7e0db;border-radius:12px;padding:12px 14px;cursor:pointer;transition:.15s;position:relative;overflow:hidden;}
+  .opt:hover{border-color:var(--accent);transform:translateY(-1px);}
+  .opt.voted{outline:2px solid var(--accent);}
+  .opt .row{display:flex;justify-content:space-between;align-items:center;position:relative;z-index:1;}
+  .opt .label{font-weight:600;}
+  .opt .num{color:var(--muted);font-variant-numeric:tabular-nums;}
+  .bar{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#d8efe3,#b7e4cf);transition:width .5s ease;z-index:0;}
+  .hint{text-align:center;color:var(--muted);font-size:.82rem;margin-top:18px;line-height:1.7;}
+  .reset{color:var(--accent);cursor:pointer;text-decoration:underline;}
+  .status{text-align:center;font-size:.85rem;margin-top:10px;min-height:1.2em;}
+  footer{text-align:center;color:#8aa;font-size:.75rem;padding:18px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 課堂即時投票</h1>
+  <p>點選你的答案，結果即時更新（Firebase onSnapshot）</p>
+</header>
+<main>
+  <div class="q" id="question">這節課你的理解程度？</div>
+  <div class="total" id="total">載入中…</div>
+  <div class="opts" id="opts"></div>
+  <div class="status" id="status"></div>
+  <div class="hint">
+    每個瀏覽器預設投一次。<span class="reset" id="reset">重置我的投票</span><br>
+    結果會在所有開啟此頁的裝置上同步更新。
+  </div>
+</main>
+<footer>Firebase Firestore · 由 Claude Code 自動建置並發佈於 GitHub Pages</footer>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, addDoc, onSnapshot, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDuTJ58Ab6dLCoeat50AERmXyWnDz9lF6I",
+  authDomain: "jnfa-4064f.firebaseapp.com",
+  projectId: "jnfa-4064f",
+  storageBucket: "jnfa-4064f.firebasestorage.app",
+  messagingSenderId: "49696921648",
+  appId: "1:49696921648:web:893994f8e777aaff6f75f5"
+};
+
+const OPTIONS = [
+  { id: "1", label: "1️⃣ 完全聽不懂" },
+  { id: "2", label: "2️⃣ 有點模糊" },
+  { id: "3", label: "3️⃣ 大致理解" },
+  { id: "4", label: "4️⃣ 完全掌握" }
+];
+const POLL_KEY = "class_poll_understanding_v1";
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+const votesCol = collection(db, "votes");
+
+const optsEl = document.getElementById("opts");
+const totalEl = document.getElementById("total");
+const statusEl = document.getElementById("status");
+
+// build option cards
+const cards = {};
+for (const o of OPTIONS) {
+  const div = document.createElement("div");
+  div.className = "opt";
+  div.innerHTML = `<div class="bar"></div><div class="row"><span class="label">${o.label}</span><span class="num">0 票 · 0%</span></div>`;
+  div.onclick = () => vote(o.id);
+  optsEl.appendChild(div);
+  cards[o.id] = div;
+}
+markVoted();
+
+async function vote(optId){
+  try{
+    statusEl.textContent = "送出中…";
+    await addDoc(votesCol, { poll: POLL_KEY, option: optId, ts: serverTimestamp() });
+    localStorage.setItem(POLL_KEY, optId);
+    markVoted();
+    statusEl.textContent = "✅ 已記錄你的投票！";
+    setTimeout(()=>statusEl.textContent="", 2000);
+  }catch(e){
+    statusEl.textContent = "⚠️ 送出失敗：" + e.message;
+  }
+}
+
+function markVoted(){
+  const mine = localStorage.getItem(POLL_KEY);
+  for (const o of OPTIONS) cards[o.id].classList.toggle("voted", mine === o.id);
+}
+
+document.getElementById("reset").onclick = () => {
+  localStorage.removeItem(POLL_KEY); markVoted();
+  statusEl.textContent = "已重置，可再次投票。";
+  setTimeout(()=>statusEl.textContent="", 2000);
+};
+
+// live results
+onSnapshot(votesCol, (snap) => {
+  const counts = {}; let total = 0;
+  for (const o of OPTIONS) counts[o.id] = 0;
+  snap.forEach(d => {
+    const v = d.data();
+    if (v.poll === POLL_KEY && counts.hasOwnProperty(v.option)) { counts[v.option]++; total++; }
+  });
+  totalEl.textContent = `目前共 ${total} 票`;
+  for (const o of OPTIONS) {
+    const c = counts[o.id];
+    const pct = total ? Math.round(c/total*100) : 0;
+    cards[o.id].querySelector(".num").textContent = `${c} 票 · ${pct}%`;
+    cards[o.id].querySelector(".bar").style.width = pct + "%";
+  }
+}, (err) => { statusEl.textContent = "⚠️ 連線失敗：" + err.message; });
+</script>
+</body>
+</html>
